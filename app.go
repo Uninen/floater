@@ -51,6 +51,8 @@ func createPage(w savedWindow, closed func()) managedWindow {
 					document.head.append(style);
 				}, { once: true });
 			`,
+			// Some sites refuse a bare web view user agent, so claim to be Safari.
+			UserAgentSuffix: "Version/27.0.1 Safari/605.1.15",
 		},
 	})
 	enableOptionDrag(win)
@@ -75,11 +77,11 @@ func (a *floater) ready() {
 	a.changed = a.persist
 	a.viewChanged = a.layoutEditor
 	a.urlForm = newAppKitURLForm(a.editorWindow, func(url string) {
-		a.url = url
+		a.url.Set(url)
 		a.saveDraft()
-		if a.formError != "" {
-			mygo.Dialog.Error("Invalid URL", a.formError)
-			a.urlForm.Show(a.url)
+		if message := a.formError.Peek(); message != "" {
+			mygo.Dialog.Error("Invalid URL", message)
+			a.urlForm.Show(url)
 		}
 	})
 	a.editorWindow.OnClose(func(e *mygo.CloseEvent) {
@@ -109,8 +111,8 @@ func (a *floater) ready() {
 }
 
 func (a *floater) layoutEditor() {
-	if a.editID == "" && a.loadError == "" && a.saveError == "" {
-		a.urlForm.Show(a.url)
+	if a.editID.Peek() == "" && a.loadError == "" && a.saveError.Peek() == "" {
+		a.urlForm.Show(a.url.Peek())
 	} else {
 		a.urlForm.Hide()
 	}
@@ -128,7 +130,9 @@ func (a *floater) showEditor() {
 	a.editorWindow.Restore()
 	a.editorWindow.Show()
 	a.editorWindow.Focus()
-	a.editorWindow.Invalidate()
+	if !a.urlForm.visible {
+		a.urlInput.Focus()
+	}
 }
 
 func (a *floater) newWindow() {
@@ -141,7 +145,6 @@ func (a *floater) refresh() {
 	a.layoutEditor()
 	a.tray.SetMenu(mygo.NewMenu(a.trayItems()))
 	mygo.App.SetMenu(a.appMenu())
-	a.editorWindow.Invalidate()
 }
 
 func (a *floater) persist() {
@@ -157,15 +160,15 @@ func (a *floater) persist() {
 			log.Println("save windows:", err)
 		}
 		a.editorWindow.Update(func() {
-			if revision != a.revision {
+			if revision != a.revision || a.quitting {
 				return
 			}
-			a.saveError = ""
 			if err != nil {
-				a.saveError = err.Error()
-				if !a.quitting {
-					a.showEditor()
-				}
+				a.saveError.Set(err.Error())
+				a.showEditor()
+			} else if a.saveError.Peek() != "" {
+				a.saveError.Set("")
+				a.layoutEditor()
 			}
 		})
 	}()

@@ -40,19 +40,28 @@ type windowManager struct {
 	dismiss     func()
 	quitting    bool
 	loadError   string
-	saveError   string
-	editID      string
-	name        string
-	url         string
-	alwaysOnTop bool
-	formError   string
-	urlInput    ui.Handle
+	saveError   *ui.Signal[string]
+	editID      *ui.Signal[string]
+	name        *ui.Signal[string]
+	url         *ui.Signal[string]
+	alwaysOnTop *ui.Signal[bool]
+	formError   *ui.Signal[string]
+	urlInput    ui.Element
 }
 
 func newWindowManager(windows []savedWindow, create func(savedWindow, func()) managedWindow) *windowManager {
-	m := &windowManager{windows: windows, open: make(map[string]managedWindow), create: create, viewChanged: func() {}}
-	m.beginNew()
-	return m
+	return &windowManager{
+		windows:     windows,
+		open:        make(map[string]managedWindow),
+		create:      create,
+		viewChanged: func() {},
+		saveError:   ui.NewSignal(""),
+		editID:      ui.NewSignal(""),
+		name:        ui.NewSignal(""),
+		url:         ui.NewSignal(""),
+		alwaysOnTop: ui.NewSignal(false),
+		formError:   ui.NewSignal(""),
+	}
 }
 
 func normalizeURL(raw string) (string, error) {
@@ -75,39 +84,39 @@ func (m *windowManager) index(id string) int {
 }
 
 func (m *windowManager) beginNew() {
-	m.editID = ""
-	m.name, m.url, m.formError = "", "", ""
-	m.alwaysOnTop = false
-	m.urlInput.Focus()
-	m.viewChanged()
+	m.name.Set("")
+	m.url.Set("")
+	m.alwaysOnTop.Set(false)
+	m.formError.Set("")
+	m.editID.Set("")
 }
 
 func (m *windowManager) beginEdit(id string) {
 	if i := m.index(id); i >= 0 {
 		w := m.windows[i]
-		m.editID = id
-		m.name, m.url, m.alwaysOnTop = w.Name, w.URL, w.AlwaysOnTop
-		m.formError = ""
-		m.urlInput.Focus()
-		m.viewChanged()
+		m.name.Set(w.Name)
+		m.url.Set(w.URL)
+		m.alwaysOnTop.Set(w.AlwaysOnTop)
+		m.formError.Set("")
+		m.editID.Set(id)
 	}
 }
 
 func (m *windowManager) cancelEdit() {
-	m.formError = ""
+	m.formError.Set("")
 	m.viewChanged()
 	m.dismiss()
 }
 
 func (m *windowManager) viewSize() (int, int) {
-	if m.loadError != "" || m.saveError != "" {
+	if m.loadError != "" || m.saveError.Peek() != "" {
 		return 580, 480
 	}
-	height := urlFormHeight
-	if m.editID != "" {
-		height = 264
+	if m.editID.Peek() == "" {
+		return 440, urlFormHeight
 	}
-	if m.formError != "" && m.editID != "" {
+	height := 264
+	if m.formError.Peek() != "" {
 		height += 28
 	}
 	return 440, height
@@ -117,26 +126,28 @@ func (m *windowManager) saveDraft() {
 	if m.loadError != "" {
 		return
 	}
-	rawURL, err := normalizeURL(m.url)
+	rawURL, err := normalizeURL(m.url.Peek())
 	if err != nil {
-		m.formError = err.Error()
+		m.formError.Set(err.Error())
 		m.urlInput.Focus()
 		m.viewChanged()
 		return
 	}
-	name := strings.TrimSpace(m.name)
+	name := strings.TrimSpace(m.name.Peek())
 	if name == "" {
 		u, _ := url.Parse(rawURL)
 		name = u.Hostname()
 	}
-	if m.editID == "" {
-		w := savedWindow{ID: rand.Text(), Name: name, URL: rawURL, AlwaysOnTop: m.alwaysOnTop, Open: true}
+	id := m.editID.Peek()
+	alwaysOnTop := m.alwaysOnTop.Peek()
+	if id == "" {
+		w := savedWindow{ID: rand.Text(), Name: name, URL: rawURL, AlwaysOnTop: alwaysOnTop, Open: true}
 		m.windows = append(m.windows, w)
 		m.show(w.ID)
-	} else if i := m.index(m.editID); i >= 0 {
+	} else if i := m.index(id); i >= 0 {
 		previous := m.windows[i]
 		w := &m.windows[i]
-		w.Name, w.URL, w.AlwaysOnTop = name, rawURL, m.alwaysOnTop
+		w.Name, w.URL, w.AlwaysOnTop = name, rawURL, alwaysOnTop
 		if native := m.open[w.ID]; native != nil {
 			native.SetTitle(w.Name)
 			native.SetAlwaysOnTop(w.AlwaysOnTop)
@@ -145,7 +156,7 @@ func (m *windowManager) saveDraft() {
 			}
 		}
 	}
-	m.formError = ""
+	m.formError.Set("")
 	m.changed()
 	m.viewChanged()
 	m.dismiss()

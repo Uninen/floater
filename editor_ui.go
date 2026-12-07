@@ -1,46 +1,56 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func (m *windowManager) view(c *ui.Context) {
-	c.SetTheme(ui.DarkTheme())
-	ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
+func (m *windowManager) view() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12)).Children(func() {
 		if m.loadError != "" {
-			ui.Text(c, "Couldn’t load your windows").FontSize(18).Bold()
-			ui.Text(c, m.loadError).TextColor(c.Theme().Danger)
+			ui.Text("Couldn’t load your windows").Style(s.FontSize(18), s.FontWeight(s.Bold))
+			ui.Text(m.loadError).Style(s.TextColor(s.Palette.Danger))
 			return
 		}
-		if m.saveError != "" {
-			ui.Text(c, m.saveError).TextColor(c.Theme().Danger)
-			ui.Button(c, "Retry saving").OnClick(m.changed)
-		}
-		m.editor(c)
+		hasSaveError := func() bool { return m.saveError.Get() != "" }
+		ui.Show(hasSaveError, func() {
+			ui.Text(m.saveError).Style(s.TextColor(s.Palette.Danger))
+			ui.Button("Retry saving").OnClick(m.changed)
+		})
+		ui.DynamicOn(m.editID.Get, func(id string) {
+			if id != "" {
+				m.editor(true)
+			} else {
+				ui.Show(hasSaveError, func() { m.editor(false) })
+			}
+		})
 	})
 }
 
-func (m *windowManager) editor(c *ui.Context) {
-	c.OnShortcut(0, ui.KeyEscape, m.cancelEdit)
+func (m *windowManager) editor(editing bool) {
+	ui.Shortcut(0, ui.KeyEscape, m.cancelEdit)
 	action := "Open"
-	if m.editID == "" {
-		input := ui.TextInput(c.Key("url"), &m.url).Bind(&m.urlInput).
-			Label("URL").Placeholder("URL").Height(36).FontSize(14).OnSubmit(m.saveDraft)
-		if m.formError != "" {
-			input.Border(1, c.Theme().Danger)
-			ui.Text(c, m.formError).FontSize(12).TextColor(c.Theme().Danger)
-		}
-	} else {
+	if editing {
 		action = "Save changes"
-		ui.Text(c, "Edit window").FontSize(18).Bold()
-		ui.Field(c, "URL", func() {
-			ui.TextInput(c.Key("url"), &m.url).Bind(&m.urlInput).OnSubmit(m.saveDraft)
+		ui.Text("Edit window").Style(s.FontSize(18), s.FontWeight(s.Bold))
+		ui.Field("URL", func() {
+			ui.TextInput(m.url).OnSubmit(m.saveDraft).Ref(&m.urlInput).AutoFocus()
 		}).Error(m.formError)
-		ui.Field(c, "Name", func() {
-			ui.TextInput(c.Key("name"), &m.name).OnSubmit(m.saveDraft)
+		ui.Field("Name", func() {
+			ui.TextInput(m.name).OnSubmit(m.saveDraft)
 		})
-		ui.Checkbox(c, &m.alwaysOnTop, "Always on top")
+		ui.Checkbox(m.alwaysOnTop, "Always on top")
+	} else {
+		hasFormError := func() bool { return m.formError.Get() != "" }
+		ui.TextInput(m.url).Placeholder("URL").OnSubmit(m.saveDraft).
+			Ref(&m.urlInput).AutoFocus().Invalid(hasFormError).
+			Style(s.Height(36), s.FontSize(14))
+		ui.Show(hasFormError, func() {
+			ui.Text(m.formError).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		})
 	}
-	ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-		ui.Button(c, "Cancel").Height(28).OnClick(m.cancelEdit)
-		ui.PrimaryButton(c, action).Height(28).MinWidth(72).OnClick(m.saveDraft)
+	ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+		ui.Button("Cancel").Style(s.Height(28)).OnClick(m.cancelEdit)
+		ui.PrimaryButton(action).Style(s.Height(28), s.MinWidth(72)).OnClick(m.saveDraft)
 	})
 }
